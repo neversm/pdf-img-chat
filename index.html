@@ -327,7 +327,7 @@ const CONFIG = {
   //  The Worker holds your GitHub token as a secret, so no key lives in this file.
   GITHUB: {
     PROXY_URL: "https://pdf-chat-proxy.nevers225.workers.dev",  // your Cloudflare Worker URL
-    MODEL: "openai/gpt-4o-mini",  // GitHub Models id (e.g. openai/gpt-4o, openai/gpt-4.1, meta/Llama-3.3-70B-Instruct)
+    MODEL: "openai/gpt-4.1",  // GitHub Models id (e.g. openai/gpt-4o, openai/gpt-4.1, meta/Llama-3.3-70B-Instruct)
     JSON_SCHEMA: true             // strict JSON citations; set false if a chosen model rejects schema
   },
 
@@ -1420,7 +1420,8 @@ Rules:
 - Each marker MUST correspond to an entry in the "citations" array.
 - For each citation, give the page number (from the [[PAGE n]] marker) and an EXACT short quote (5-15 words) copied verbatim from that excerpt so it can be located and highlighted.
 - Keep quotes verbatim (same wording/spelling) — do not paraphrase the quote field.
-- Be concise and clear.
+- If the excerpts support more than one reasonable interpretation, point that out and briefly explain the options instead of silently picking one.
+- Be clear and helpful but explain if necessary.
 
 EXCERPTS:
 ${ctx.text}`;
