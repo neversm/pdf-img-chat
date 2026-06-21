@@ -1,0 +1,1558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF & Image Chat</title>
+
+<!-- PDF.js (rendering + text extraction) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+<style>
+:root{
+  /* blue-grey tab scheme (echoing the CodePen "Sexy Tabs") */
+  --blue:#2f6bff;
+  --blue-dark:#1f4fd0;
+  --tab-inactive:#eef0f2;
+  --tab-inactive-text:#7b8390;
+  --ink:#2b2f36;
+  --muted:#8b929c;
+  --line:#e3e6ea;
+  --bg:#f5f6f8;
+  --panel:#ffffff;
+  --user-bubble:#eaf1ff;
+  --assistant-bubble:#ffffff;
+  --danger:#e23b3b;
+  --star:#f5b50a;
+  --highlight:rgba(255,221,0,.55);
+  --radius:10px;
+  --shadow:0 1px 3px rgba(20,30,50,.08);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  background:var(--bg);color:var(--ink);
+  display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden;
+}
+
+/* ---------- TAB BAR ---------- */
+#tabbar{
+  display:flex;align-items:flex-end;gap:0;
+  padding:8px 10px 0 10px;background:var(--bg);
+  border-bottom:2px solid var(--blue);
+  flex:0 0 auto;overflow-x:auto;
+}
+.tab{
+  position:relative;display:flex;align-items:center;gap:6px;
+  background:var(--tab-inactive);color:var(--tab-inactive-text);
+  border:1px solid var(--line);border-bottom:none;
+  border-radius:8px 8px 0 0;
+  padding:9px 30px 9px 16px;margin-right:3px;cursor:pointer;
+  font-size:13px;font-weight:600;white-space:nowrap;user-select:none;
+  transition:background .15s,color .15s;max-width:220px;
+}
+.tab:hover{background:#e4e7ea}
+.tab.active{background:var(--blue);color:#fff;border-color:var(--blue)}
+.tab .tab-name{overflow:hidden;text-overflow:ellipsis;max-width:150px}
+.tab .tab-rename{
+  font:inherit;border:none;background:#fff;color:#222;border-radius:4px;
+  padding:2px 4px;width:130px;outline:2px solid var(--blue);
+}
+.tab .close{
+  position:absolute;right:7px;top:50%;transform:translateY(-50%);
+  width:16px;height:16px;border-radius:50%;
+  background:var(--danger);color:#fff;font-size:10px;line-height:16px;
+  text-align:center;display:none;border:none;cursor:pointer;padding:0;
+}
+.tab:hover .close{display:block}
+.tab.only .close{display:none}      /* never closable when last tab */
+#addtab{
+  flex:0 0 auto;width:30px;height:34px;margin-bottom:0;
+  border:1px solid var(--line);border-bottom:none;border-radius:8px 8px 0 0;
+  background:var(--tab-inactive);color:var(--blue);font-size:18px;font-weight:700;
+  cursor:pointer;line-height:1;
+}
+#addtab:hover{background:#e4e7ea}
+#addtab[disabled]{opacity:.35;cursor:not-allowed}
+
+/* ---------- WORKSPACE ---------- */
+#workspace{flex:1 1 auto;display:flex;min-height:0}
+#left{
+  flex:0 0 auto;width:42%;min-width:300px;
+  display:flex;flex-direction:column;background:var(--panel);
+  min-height:0;position:relative;
+}
+/* draggable divider between chat and pdf */
+#divider{
+  flex:0 0 6px;cursor:col-resize;background:var(--line);position:relative;z-index:5;
+  transition:background .12s;
+}
+#divider::after{content:'';position:absolute;left:-4px;right:-4px;top:0;bottom:0}
+#divider:hover,#divider.dragging{background:var(--blue)}
+#right{flex:1 1 58%;display:flex;flex-direction:column;min-width:0;background:#eef0f3}
+
+/* chat header */
+#chat-head{
+  display:flex;align-items:center;gap:10px;padding:10px 14px;
+  border-bottom:1px solid var(--line);flex:0 0 auto;
+}
+#hamburger{
+  border:none;background:transparent;cursor:pointer;padding:6px;border-radius:6px;
+  display:flex;flex-direction:column;gap:3px;
+}
+#hamburger:hover{background:#f0f2f5}
+#hamburger span{display:block;width:18px;height:2px;background:var(--ink);border-radius:2px}
+#chat-title{font-size:13px;font-weight:700;color:var(--muted)}
+#ragStatus{font-size:11px;color:var(--muted);margin-left:auto;display:none;align-items:center;gap:6px;
+  background:#f0f3f8;border:1px solid var(--line);border-radius:20px;padding:3px 10px;white-space:nowrap}
+#ragStatus.show{display:inline-flex}
+#ragStatus.ready{color:#1f7a4d;background:#edf9f1;border-color:#cdeeda}
+#ragStatus .spin{width:9px;height:9px;border:2px solid #c5cdd9;border-top-color:var(--blue);
+  border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* messages */
+#messages{flex:1 1 auto;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:14px}
+.msg{max-width:100%;display:flex;flex-direction:column}
+.msg .who{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-bottom:4px}
+.bubble{
+  padding:11px 13px;border-radius:var(--radius);font-size:14px;line-height:1.55;
+  box-shadow:var(--shadow);word-wrap:break-word;
+}
+.msg.user{align-items:flex-end}
+.msg.user .bubble{background:var(--user-bubble);border:1px solid #d6e2ff}
+.msg.assistant .bubble{background:var(--assistant-bubble);border:1px solid var(--line)}
+.msg.assistant.errored .bubble{background:#fff4f4;border-color:#f3c9c9;color:#8a2b2b}
+.bubble p{margin:0 0 8px}
+.bubble p:last-child{margin-bottom:0}
+.bubble code{background:#f1f3f6;padding:1px 5px;border-radius:4px;font-size:.9em}
+.bubble ul{margin:6px 0;padding-left:20px}
+
+/* citation chips */
+.cite{
+  display:inline-block;background:var(--blue);color:#fff;font-size:11px;font-weight:700;
+  border:none;border-radius:5px;padding:1px 6px;margin:0 2px;cursor:pointer;vertical-align:baseline;
+}
+.cite:hover{background:var(--blue-dark)}
+.sources{margin-top:9px;padding-top:8px;border-top:1px dashed var(--line);font-size:12px;color:var(--muted)}
+.sources b{color:var(--ink);font-weight:600}
+.src-chip{
+  display:inline-block;background:#eef2fb;color:var(--blue-dark);border:1px solid #d4e0fb;
+  border-radius:6px;padding:2px 8px;margin:3px 4px 0 0;cursor:pointer;font-size:12px;
+}
+.src-chip:hover{background:#e1eaff}
+
+/* action bar under assistant message */
+.actions{display:flex;gap:4px;margin-top:6px;justify-content:flex-end}
+.act{
+  border:1px solid var(--line);background:#fff;border-radius:7px;width:30px;height:28px;
+  cursor:pointer;font-size:14px;line-height:1;display:flex;align-items:center;justify-content:center;
+}
+.act:hover{background:#f0f2f5}
+.act.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.act.star.on{background:#fff7e0;border-color:#f3d98a;color:var(--star)}
+
+.typing{font-size:13px;color:var(--muted);font-style:italic}
+.dots::after{content:'';animation:dots 1.2s steps(4,end) infinite}
+@keyframes dots{0%{content:''}25%{content:'.'}50%{content:'..'}75%{content:'...'}}
+
+/* input area */
+#composer{flex:0 0 auto;border-top:1px solid var(--line);padding:10px 12px}
+.input-row{display:flex;gap:8px;align-items:flex-end}
+#prompt{
+  flex:1;resize:none;border:1px solid var(--line);border-radius:var(--radius);
+  padding:10px 12px;font:inherit;font-size:14px;max-height:140px;min-height:42px;outline:none;
+}
+#prompt:focus{border-color:var(--blue)}
+#send{
+  flex:0 0 auto;width:42px;height:42px;border-radius:var(--radius);border:none;
+  background:var(--blue);color:#fff;font-size:18px;cursor:pointer;display:flex;
+  align-items:center;justify-content:center;
+}
+#send:hover{background:var(--blue-dark)}
+#send:disabled{opacity:.5;cursor:not-allowed}
+.footer-row{display:flex;justify-content:flex-start;gap:8px;margin-top:8px}
+.minor-btn{
+  border:1px solid var(--line);background:#fff;border-radius:7px;padding:5px 12px;
+  font-size:12px;font-weight:600;color:var(--muted);cursor:pointer;
+}
+.minor-btn:hover{background:#f0f2f5;color:var(--ink)}
+.minor-btn.reset:hover{color:var(--danger);border-color:#f0c9c9}
+
+/* starred slide panel */
+#starred{
+  position:absolute;inset:0;background:var(--panel);z-index:20;display:none;
+  flex-direction:column;
+}
+#starred.open{display:flex}
+#starred .sp-head{display:flex;align-items:center;justify-content:space-between;
+  padding:12px 14px;border-bottom:1px solid var(--line)}
+#starred .sp-head b{font-size:13px}
+#starred .sp-close{border:none;background:transparent;font-size:18px;cursor:pointer;color:var(--muted)}
+#starred .sp-list{flex:1;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:10px}
+.star-item{
+  border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;font-size:13px;
+  cursor:pointer;background:#fff;line-height:1.45;color:var(--ink);
+}
+.star-item:hover{border-color:var(--blue);background:#f8faff}
+.star-empty{color:var(--muted);font-size:13px;text-align:center;margin-top:30px}
+
+/* ---------- PDF PANEL ---------- */
+#pdf-scroll{flex:1 1 auto;overflow:auto;position:relative;padding:18px 18px 40px;display:flex;justify-content:center;align-items:flex-start}
+#pdf-pages{display:flex;flex-direction:column;align-items:center;gap:14px;width:100%}
+.pagebox{position:relative;background:#fff;box-shadow:0 2px 14px rgba(20,30,50,.18);border-radius:2px}
+.pagebox canvas{display:block;border-radius:2px}
+.pagebox img.pageimg{display:block;border-radius:2px}
+.pagebox .ovl{position:absolute;top:0;left:0;pointer-events:none}
+.pagebox.placeholder::after{content:'Page ' attr(data-page);position:absolute;top:50%;left:0;right:0;
+  transform:translateY(-50%);text-align:center;color:#aab2bd;font-size:13px}
+.hl{
+  position:absolute;background:var(--highlight);border-radius:2px;
+  transition:opacity 1s ease;mix-blend-mode:multiply;
+}
+.hl.fade{opacity:0}
+
+/* drop / empty state */
+#dropzone{
+  flex:1;margin:18px;border:2px dashed #c2cad6;border-radius:14px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  color:var(--muted);text-align:center;background:#f3f5f8;cursor:pointer;
+}
+#dropzone.drag{border-color:var(--blue);background:#e9f0ff;color:var(--blue-dark)}
+#dropzone .big{font-size:40px;margin-bottom:10px}
+#dropzone .t{font-size:16px;font-weight:700;color:var(--ink)}
+#dropzone .s{font-size:13px;margin-top:6px;max-width:360px}
+
+/* pdf footer page tracker */
+#pdf-foot{
+  flex:0 0 auto;display:flex;align-items:center;justify-content:center;gap:10px;
+  padding:8px;background:#fff;border-top:1px solid var(--line);font-size:13px;color:var(--ink);
+}
+#pdf-foot button{
+  border:1px solid var(--line);background:#fff;border-radius:7px;width:30px;height:28px;
+  cursor:pointer;font-size:14px;color:var(--ink);
+}
+#pdf-foot button:hover{background:#f0f2f5}
+#pdf-foot button:disabled{opacity:.35;cursor:not-allowed}
+#pdf-foot input{width:46px;text-align:center;border:1px solid var(--line);border-radius:6px;padding:4px;font:inherit}
+#pdf-foot .fname{color:var(--muted);font-size:12px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.hidden{display:none !important}
+
+/* mobile / narrow: stack vertically, chat on top, 50/50 split */
+@media (max-width:780px){
+  #workspace{flex-direction:column}
+  #left{flex:1 1 50%;width:auto !important;max-width:none;min-height:0;border-right:none;border-bottom:1px solid var(--line)}
+  #right{flex:1 1 50%;min-height:0}
+  #divider{display:none}
+  .tab{max-width:150px;padding:9px 26px 9px 12px}
+  #messages{padding:12px}
+}
+</style>
+</head>
+<body>
+
+<div id="tabbar"></div>
+
+<div id="workspace">
+  <!-- LEFT: CHAT -->
+  <div id="left">
+    <div id="chat-head">
+      <button id="hamburger" title="Starred responses" aria-label="Starred responses">
+        <span></span><span></span><span></span>
+      </button>
+      <div id="chat-title">Chat</div>
+      <span id="ragStatus"></span>
+    </div>
+
+    <div id="messages"></div>
+
+    <div id="composer">
+      <div class="input-row">
+        <textarea id="prompt" placeholder="Ask something about the PDF…  (Enter to send, Shift+Enter for newline)" rows="1"></textarea>
+        <button id="send" title="Send" aria-label="Send">➤</button>
+      </div>
+      <div class="footer-row">
+        <button class="minor-btn clear" id="clearBtn" title="Clear the chat log">CLEAR</button>
+        <button class="minor-btn reset" id="resetBtn" title="Clear chat and remove the PDF">RESET</button>
+      </div>
+    </div>
+
+    <!-- starred slide-over -->
+    <div id="starred">
+      <div class="sp-head"><b>★ Starred responses</b><button class="sp-close" id="spClose">✕</button></div>
+      <div class="sp-list" id="spList"></div>
+    </div>
+  </div>
+
+  <!-- draggable divider -->
+  <div id="divider" title="Drag to resize"></div>
+
+  <!-- RIGHT: PDF -->
+  <div id="right">
+    <div id="dropzone">
+      <div class="big">⬇︎</div>
+      <div class="t">Drop a PDF or image here</div>
+      <div class="s">or click to browse. PDFs and images (PNG / JPG) both work — images are read with on-device OCR. Each tab holds its own file and conversation.</div>
+    </div>
+
+    <div id="pdf-scroll" class="hidden">
+      <div id="pdf-pages"></div>
+    </div>
+
+    <div id="pdf-foot" class="hidden">
+      <span class="fname" id="pdfName"></span>
+      <button id="prevPage" title="Previous page">‹</button>
+      <span>Page <input id="pageInput" type="text" value="1"> of <span id="pageCount">0</span></span>
+      <button id="nextPage" title="Next page">›</button>
+    </div>
+
+    <input type="file" id="fileInput" accept="application/pdf,image/png,image/jpeg,image/webp" class="hidden">
+  </div>
+</div>
+
+<script type="module">
+/* Transformers.js v3 — runs the embedding model locally in your browser */
+import { pipeline, env } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1";
+env.allowLocalModels = false;   // always pull the model from the HF CDN (cached after first load)
+
+/* Tesseract.js (OCR for images) is loaded lazily on first image upload — see getTesseract() */
+
+/* =========================================================================
+   CONFIG
+   ========================================================================= */
+const CONFIG = {
+  // ----- Chat backend: GitHub Models, via your own Cloudflare Worker proxy -----
+  //  The Worker holds your GitHub token as a secret, so no key lives in this file.
+  GITHUB: {
+    PROXY_URL: "https://pdf-chat-proxy.nevers225.workers.dev",  // your Cloudflare Worker URL
+    MODEL: "openai/gpt-4o-mini",  // GitHub Models id (e.g. openai/gpt-4o, openai/gpt-4.1, meta/Llama-3.3-70B-Instruct)
+    JSON_SCHEMA: true             // strict JSON citations; set false if a chosen model rejects schema
+  },
+
+  MAX_DOC_CHARS: 180000,    // (fallback path only) trim full-doc context to this
+  HISTORY_TURNS: 8,         // how many past messages to keep as context
+  TTS_VOICE_HINT: "Sonia",  // preferred TTS voice (Microsoft Sonia, female en-GB)
+  HIGHLIGHT_MS: 5000,       // citation highlight lifetime
+  OCR_LANG: "eng",          // Tesseract language for image uploads
+
+  /* ---- RAG / in-browser retrieval ----
+     The PDF is chunked + embedded locally; only the most relevant chunks are
+     sent to the model each turn, so document size no longer matters. */
+  RAG: {
+    ENABLED: true,
+    MODEL: "nomic-ai/nomic-embed-text-v1.5",   // quality-first: 8K context, retrieval-tuned, 768-dim
+    // --- alternatives (swap MODEL + both prefixes together) ---
+    //  "Xenova/bge-small-en-v1.5"  -> QUERY_PREFIX:"Represent this sentence for searching relevant passages: ", PASSAGE_PREFIX:""  (tiny/fast, 512 ctx)
+    //  "Xenova/all-MiniLM-L6-v2"   -> QUERY_PREFIX:"", PASSAGE_PREFIX:""  (tiniest/fastest)
+    QUERY_PREFIX:   "search_query: ",     // nomic query instruction (REQUIRED)
+    PASSAGE_PREFIX: "search_document: ",  // nomic document instruction (REQUIRED)
+    CHUNK_CHARS: 1500,                    // larger chunks since nomic handles long context
+    CHUNK_OVERLAP: 220,                   // overlap so sentences aren't split awkwardly
+    TOP_K: 6,                             // how many chunks to send to the model per question
+    BYPASS_CHARS: 18000,                  // if the whole doc is smaller than this, skip RAG and send it all
+    BATCH: 16                             // chunks embedded per batch
+  }
+};
+
+/* =========================================================================
+   PDF.js setup
+   ========================================================================= */
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+/* =========================================================================
+   STATE  (session only — nothing is persisted; refresh wipes everything)
+   ========================================================================= */
+let tabs = [];
+let activeId = null;
+let seq = 0;
+let msgSeq = 0;
+
+function makeTab(name){
+  seq++;
+  return {
+    id: seq,
+    name: name || ("Tab " + seq),
+    kind: null,       // 'pdf' | 'image' once a file is loaded
+    fileName: null,
+    pdfDoc: null,
+    imageURL: null,   // object URL for an uploaded image
+    numPages: 0,
+    currentPage: 1,
+    pagesItems: {},   // pageNum -> raw text items (for highlighting)
+    pageDims: {},     // pageNum -> {w,h} at scale 1 (for layout)
+    viewports: {},    // pageNum -> current rendered viewport
+    rendered: null,   // Set of rendered page numbers (per active view)
+    io: null,         // IntersectionObserver for lazy render
+    docText: "",      // full extracted text with [[PAGE n]] markers
+    chunks: [],       // [{id, page, text}] for retrieval
+    vectors: [],      // Float32Array per chunk (normalized embeddings)
+    indexed: false,
+    indexing: false,
+    indexPromise: null,
+    messages: [],     // {id, role, text, citations:[{n,page,quote}], starred, errored}
+    busy: false,
+    starredOpen: false
+  };
+}
+function activeTab(){ return tabs.find(t => t.id === activeId); }
+function docLoaded(t){ return !!t && (t.kind==='image' ? !!t.imageURL : !!t.pdfDoc); }
+
+/* =========================================================================
+   DOM refs
+   ========================================================================= */
+const tabbar    = document.getElementById('tabbar');
+const messagesEl= document.getElementById('messages');
+const promptEl  = document.getElementById('prompt');
+const sendBtn   = document.getElementById('send');
+const clearBtn  = document.getElementById('clearBtn');
+const resetBtn  = document.getElementById('resetBtn');
+const dropzone  = document.getElementById('dropzone');
+const pdfScroll = document.getElementById('pdf-scroll');
+const pdfPages  = document.getElementById('pdf-pages');
+const pdfFoot   = document.getElementById('pdf-foot');
+const pdfName   = document.getElementById('pdfName');
+const prevBtn   = document.getElementById('prevPage');
+const nextBtn   = document.getElementById('nextPage');
+const pageInput = document.getElementById('pageInput');
+const pageCount = document.getElementById('pageCount');
+const fileInput = document.getElementById('fileInput');
+const hamburger = document.getElementById('hamburger');
+const starredEl = document.getElementById('starred');
+const spList    = document.getElementById('spList');
+const spClose   = document.getElementById('spClose');
+const ragStatus = document.getElementById('ragStatus');
+
+/* =========================================================================
+   RAG ENGINE  (in-browser embeddings via transformers.js)
+   ========================================================================= */
+let embedderPromise = null;
+let embedderLabel = '';
+
+function setRagStatus(text, opts={}){
+  if(!text){ ragStatus.className=''; ragStatus.innerHTML=''; return; }
+  ragStatus.className = 'show' + (opts.ready?' ready':'');
+  ragStatus.innerHTML = (opts.spin?'<span class="spin"></span>':'') + text;
+}
+
+async function getEmbedder(){
+  if(embedderPromise) return embedderPromise;
+  embedderPromise = (async ()=>{
+    const onProgress = (p)=>{
+      if(p && p.status==='progress' && p.total){
+        const pct = Math.round((p.loaded/p.total)*100);
+        setRagStatus(`Downloading embedder ${pct}%`, {spin:true});
+      }
+    };
+    // try WebGPU first, fall back to CPU/WASM
+    try{
+      const e = await pipeline('feature-extraction', CONFIG.RAG.MODEL,
+        { device:'webgpu', progress_callback:onProgress });
+      embedderLabel = 'WebGPU';
+      return e;
+    }catch(err){
+      const e = await pipeline('feature-extraction', CONFIG.RAG.MODEL,
+        { device:'wasm', progress_callback:onProgress });
+      embedderLabel = 'CPU';
+      return e;
+    }
+  })();
+  return embedderPromise;
+}
+
+async function embedTexts(texts, isQuery){
+  const ext = await getEmbedder();
+  const pre = isQuery ? CONFIG.RAG.QUERY_PREFIX : CONFIG.RAG.PASSAGE_PREFIX;
+  const input = texts.map(s => pre + s);
+  const out = await ext(input, { pooling:'mean', normalize:true });
+  return out.tolist();   // array of number[]
+}
+
+function buildChunks(t){
+  const { CHUNK_CHARS, CHUNK_OVERLAP } = CONFIG.RAG;
+  const chunks = [];
+  for(let p=1; p<=t.numPages; p++){
+    const items = t.pagesItems[p] || [];
+    const text = items.map(i=>i.str).join(' ').replace(/\s+/g,' ').trim();
+    if(!text) continue;
+    let start = 0;
+    while(start < text.length){
+      const end = Math.min(text.length, start + CHUNK_CHARS);
+      const piece = text.slice(start, end).trim();
+      if(piece.length > 25) chunks.push({ id:chunks.length, page:p, text:piece });
+      if(end >= text.length) break;
+      start = end - CHUNK_OVERLAP;
+    }
+  }
+  return chunks;
+}
+
+async function indexPDF(t){
+  if(!CONFIG.RAG.ENABLED) return;
+  if((t.docText||'').length <= CONFIG.RAG.BYPASS_CHARS){
+    // small doc: no need to embed, we'll just send the whole thing
+    t.indexed = false; return;
+  }
+  t.chunks = buildChunks(t);
+  t.vectors = [];
+  const total = t.chunks.length;
+  for(let i=0; i<total; i+=CONFIG.RAG.BATCH){
+    const batch = t.chunks.slice(i, i+CONFIG.RAG.BATCH).map(c=>c.text);
+    const embs = await embedTexts(batch, false);
+    embs.forEach(e => t.vectors.push(Float32Array.from(e)));
+    if(t.id===activeId) setRagStatus(`Indexing ${Math.min(i+CONFIG.RAG.BATCH,total)}/${total}`, {spin:true});
+  }
+  t.indexed = true;
+  if(t.id===activeId) setRagStatus(`Ready · ${total} chunks · ${embedderLabel}`, {ready:true});
+}
+
+function dot(a,b){ let s=0; for(let i=0;i<a.length;i++) s+=a[i]*b[i]; return s; }
+
+async function retrieveChunks(t, query, k){
+  if(!t.indexed || !t.vectors.length) return [];
+  const [qv] = await embedTexts([query], true);
+  const q = Float32Array.from(qv);
+  const scored = t.vectors.map((v,i)=>({ i, s: dot(q,v) }));
+  scored.sort((a,b)=> b.s - a.s);
+  return scored.slice(0,k).map(x => t.chunks[x.i]);
+}
+
+/* status pill reflects the active tab's index state */
+function refreshRagStatus(){
+  const t = activeTab();
+  if(!t || !docLoaded(t) || !CONFIG.RAG.ENABLED){ setRagStatus(''); return; }
+  if(t.indexing) setRagStatus('Indexing…', {spin:true});
+  else if(t.indexed) setRagStatus(`Ready · ${t.chunks.length} chunks · ${embedderLabel||'local'}`, {ready:true});
+  else if(t.docText) setRagStatus(t.kind==='image' ? 'Ready · image text' : 'Ready · full-text mode', {ready:true});
+  else setRagStatus('');
+}
+
+/* =========================================================================
+   TAB BAR
+   ========================================================================= */
+function renderTabs(){
+  tabbar.innerHTML = '';
+  tabs.forEach(t => {
+    const el = document.createElement('div');
+    el.className = 'tab' + (t.id===activeId?' active':'') + (tabs.length===1?' only':'');
+    el.dataset.id = t.id;
+
+    const name = document.createElement('span');
+    name.className = 'tab-name';
+    name.textContent = t.name;
+    el.appendChild(name);
+
+    const close = document.createElement('button');
+    close.className = 'close';
+    close.textContent = '✕';
+    close.title = 'Close tab';
+    close.onclick = (e)=>{ e.stopPropagation(); closeTab(t.id); };
+    el.appendChild(close);
+
+    el.onclick = ()=> selectTab(t.id);
+    el.ondblclick = (e)=>{ e.stopPropagation(); startRename(t, el, name); };
+    tabbar.appendChild(el);
+  });
+
+  const add = document.createElement('button');
+  add.id = 'addtab';
+  add.textContent = '+';
+  add.title = 'New tab';
+  if(tabs.length >= 7) add.disabled = true;
+  add.onclick = addTab;
+  tabbar.appendChild(add);
+}
+
+function startRename(t, tabEl, nameSpan){
+  const input = document.createElement('input');
+  input.className = 'tab-rename';
+  input.value = t.name;
+  nameSpan.replaceWith(input);
+  input.focus(); input.select();
+  const commit = ()=>{ t.name = (input.value.trim() || t.name); renderTabs(); };
+  input.onkeydown = (e)=>{
+    if(e.key==='Enter'){ e.preventDefault(); commit(); }
+    else if(e.key==='Escape'){ renderTabs(); }
+  };
+  input.onblur = commit;
+}
+
+function addTab(){
+  if(tabs.length >= 7) return;
+  const t = makeTab();
+  tabs.push(t);
+  selectTab(t.id);
+}
+
+function closeTab(id){
+  if(tabs.length <= 1) return;
+  stopTTS();
+  const idx = tabs.findIndex(t=>t.id===id);
+  const closing = tabs[idx];
+  if(closing && closing.io){ try{ closing.io.disconnect(); }catch(e){} closing.io=null; }
+  if(closing && closing.imageURL){ URL.revokeObjectURL(closing.imageURL); closing.imageURL=null; }
+  tabs.splice(idx,1);
+  if(activeId === id){
+    const next = tabs[Math.min(idx, tabs.length-1)];
+    activeId = next.id;
+  }
+  renderTabs();
+  renderActiveTab();
+}
+
+function selectTab(id){
+  stopTTS();
+  activeId = id;
+  renderTabs();
+  renderActiveTab();
+}
+
+/* =========================================================================
+   RENDER ACTIVE TAB (swap chat + pdf to match the selected tab)
+   ========================================================================= */
+function renderActiveTab(){
+  const t = activeTab();
+  // chat
+  renderMessages();
+  // starred panel
+  starredEl.classList.toggle('open', !!t.starredOpen);
+  if(t.starredOpen) renderStarred();
+  // document viewer
+  if(docLoaded(t)){
+    dropzone.classList.add('hidden');
+    pdfScroll.classList.remove('hidden');
+    pdfFoot.classList.remove('hidden');
+    pdfName.textContent = t.fileName || '';
+    pageCount.textContent = t.numPages;
+    pageInput.value = t.currentPage;
+    buildPdfView(t);
+    // restore to the page this tab was last on
+    requestAnimationFrame(()=> goToPage(t.currentPage));
+  } else {
+    dropzone.classList.remove('hidden');
+    pdfScroll.classList.add('hidden');
+    pdfFoot.classList.add('hidden');
+    pdfPages.innerHTML = '';
+  }
+  promptEl.value = '';
+  updateSendState();
+  refreshRagStatus();
+}
+
+/* =========================================================================
+   CHAT RENDERING
+   ========================================================================= */
+function mdToHtml(s){
+  // tiny, safe markdown: escape then apply a few inline rules
+  s = s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  s = s.replace(/`([^`]+)`/g,'<code>$1</code>');
+  s = s.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
+  s = s.replace(/(^|[^*])\*([^*\n]+)\*/g,'$1<em>$2</em>');
+  return s;
+}
+
+function renderMessages(){
+  const t = activeTab();
+  messagesEl.innerHTML = '';
+  t.messages.forEach(m => messagesEl.appendChild(buildMessageEl(t, m)));
+  scrollChatToBottom();
+}
+
+function buildMessageEl(t, m){
+  const wrap = document.createElement('div');
+  wrap.className = 'msg ' + m.role + (m.errored?' errored':'');
+  wrap.dataset.id = m.id;
+
+  const who = document.createElement('div');
+  who.className = 'who';
+  who.textContent = m.role === 'user' ? 'You' : providerLabel();
+  wrap.appendChild(who);
+
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble';
+
+  if(m.role === 'assistant' && m.pending){
+    bubble.innerHTML = '<span class="typing dots">Thinking</span>';
+    wrap.appendChild(bubble);
+    return wrap;
+  }
+
+  if(m.role === 'user'){
+    bubble.innerHTML = mdToHtml(m.text).replace(/\n/g,'<br>');
+  } else {
+    renderAnswerInto(bubble, t, m);
+  }
+  wrap.appendChild(bubble);
+
+  if(m.role === 'assistant' && !m.errored){
+    wrap.appendChild(buildActions(t, m));
+  }
+  return wrap;
+}
+
+function renderAnswerInto(bubble, t, m){
+  // split answer on [n] citation markers and build clickable chips
+  const parts = (m.text||'').split(/(\[\d+\])/g);
+  const p = document.createElement('div');
+  parts.forEach(seg => {
+    const cm = seg.match(/^\[(\d+)\]$/);
+    if(cm){
+      const n = parseInt(cm[1],10);
+      const cite = m.citations && m.citations.find(c=>c.n===n);
+      const chip = document.createElement('button');
+      chip.className = 'cite';
+      chip.textContent = '['+n+']';
+      if(cite){
+        chip.title = 'Page ' + cite.page + ' — ' + (cite.quote||'').slice(0,80);
+        chip.onclick = ()=> jumpToCitation(t, cite);
+      } else {
+        chip.disabled = true;
+      }
+      p.appendChild(chip);
+    } else if(seg){
+      const span = document.createElement('span');
+      span.innerHTML = mdToHtml(seg).replace(/\n/g,'<br>');
+      p.appendChild(span);
+    }
+  });
+  bubble.appendChild(p);
+
+  // sources footer
+  if(m.citations && m.citations.length){
+    const src = document.createElement('div');
+    src.className = 'sources';
+    const label = document.createElement('b');
+    label.textContent = 'Sources: ';
+    src.appendChild(label);
+    m.citations.forEach(c=>{
+      const chip = document.createElement('span');
+      chip.className = 'src-chip';
+      chip.textContent = '[' + c.n + '] p.' + c.page;
+      chip.title = c.quote || '';
+      chip.onclick = ()=> jumpToCitation(t, c);
+      src.appendChild(chip);
+    });
+    bubble.appendChild(src);
+  }
+}
+
+function buildActions(t, m){
+  const bar = document.createElement('div');
+  bar.className = 'actions';
+
+  // read aloud
+  const speak = document.createElement('button');
+  speak.className = 'act speak';
+  speak.title = 'Read aloud (Microsoft Sonia)';
+  speak.textContent = '🔊';
+  speak.onclick = ()=> toggleSpeak(m, speak);
+  bar.appendChild(speak);
+
+  // star / bookmark
+  const star = document.createElement('button');
+  star.className = 'act star' + (m.starred?' on':'');
+  star.title = 'Star / bookmark';
+  star.textContent = '⭐';
+  star.onclick = ()=>{ m.starred = !m.starred; star.classList.toggle('on', m.starred); if(t.starredOpen) renderStarred(); };
+  bar.appendChild(star);
+
+  // retry
+  const retry = document.createElement('button');
+  retry.className = 'act retry';
+  retry.title = 'Retry this response';
+  retry.textContent = '🗘';
+  retry.onclick = ()=> retryMessage(t, m);
+  bar.appendChild(retry);
+
+  return bar;
+}
+
+function scrollChatToBottom(){ messagesEl.scrollTop = messagesEl.scrollHeight; }
+
+/* =========================================================================
+   STARRED PANEL
+   ========================================================================= */
+hamburger.onclick = ()=>{
+  const t = activeTab();
+  t.starredOpen = !t.starredOpen;
+  starredEl.classList.toggle('open', t.starredOpen);
+  if(t.starredOpen) renderStarred();
+};
+spClose.onclick = ()=>{ const t=activeTab(); t.starredOpen=false; starredEl.classList.remove('open'); };
+
+function renderStarred(){
+  const t = activeTab();
+  spList.innerHTML = '';
+  const starred = t.messages.filter(m=>m.starred && m.role==='assistant');
+  if(!starred.length){
+    spList.innerHTML = '<div class="star-empty">No starred responses yet.<br>Tap ⭐ under any answer to save it here.</div>';
+    return;
+  }
+  starred.forEach(m=>{
+    const item = document.createElement('div');
+    item.className = 'star-item';
+    item.textContent = (m.text||'').replace(/\[\d+\]/g,'').slice(0,180) + ((m.text||'').length>180?'…':'');
+    item.onclick = ()=>{
+      t.starredOpen=false; starredEl.classList.remove('open');
+      const node = messagesEl.querySelector('[data-id="'+m.id+'"]');
+      if(node){ node.scrollIntoView({behavior:'smooth',block:'center'});
+        node.querySelector('.bubble').style.outline='2px solid var(--blue)';
+        setTimeout(()=>{ const b=node.querySelector('.bubble'); if(b) b.style.outline=''; },1500); }
+    };
+    spList.appendChild(item);
+  });
+}
+
+/* =========================================================================
+   FILE LOADING  (PDF via PDF.js, images via Tesseract OCR)
+   ========================================================================= */
+dropzone.onclick = ()=> fileInput.click();
+fileInput.onchange = (e)=>{ if(e.target.files[0]) handleFile(e.target.files[0]); fileInput.value=''; };
+
+['dragenter','dragover'].forEach(ev=>{
+  dropzone.addEventListener(ev, e=>{ e.preventDefault(); dropzone.classList.add('drag'); });
+});
+['dragleave','drop'].forEach(ev=>{
+  dropzone.addEventListener(ev, e=>{ e.preventDefault(); dropzone.classList.remove('drag'); });
+});
+dropzone.addEventListener('drop', e=>{
+  const f = e.dataTransfer.files[0];
+  if(f) handleFile(f);
+});
+
+const IMAGE_TYPES = ['image/png','image/jpeg','image/jpg','image/webp'];
+function handleFile(f){
+  if(f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) return loadPDF(f);
+  if(IMAGE_TYPES.includes(f.type) || /\.(png|jpe?g|webp)$/i.test(f.name)) return loadImage(f);
+  alert('Please drop a PDF or an image (PNG / JPG).');
+}
+
+/* reset all per-document state on a fresh load */
+function resetDocState(t){
+  if(t.io){ try{ t.io.disconnect(); }catch(e){} t.io=null; }
+  if(t.imageURL){ URL.revokeObjectURL(t.imageURL); t.imageURL=null; }
+  t.pdfDoc=null; t.currentPage=1;
+  t.pagesItems={}; t.pageDims={}; t.viewports={}; t.rendered=null;
+  t.chunks=[]; t.vectors=[]; t.indexed=false; t.indexPromise=null; t.indexing=false;
+}
+
+/* kick off RAG indexing in the background (shared by PDF + image loaders) */
+function startIndexing(t){
+  if(CONFIG.RAG.ENABLED && (t.docText||'').length > CONFIG.RAG.BYPASS_CHARS){
+    t.indexing = true;
+    if(t.id===activeId) setRagStatus('Preparing embedder…', {spin:true});
+    t.indexPromise = indexPDF(t)
+      .catch(err=>{ console.error(err);
+        if(t.id===activeId) setRagStatus('Index failed — using full text', {ready:true}); })
+      .finally(()=>{ t.indexing = false; if(t.id===activeId) refreshRagStatus(); });
+  } else {
+    if(t.id===activeId) refreshRagStatus();
+  }
+}
+
+async function loadPDF(file){
+  const t = activeTab();
+  try{
+    const buf = await file.arrayBuffer();
+    const doc = await pdfjsLib.getDocument({data: buf}).promise;
+    resetDocState(t);
+    t.kind = 'pdf';
+    t.pdfDoc = doc;
+    t.numPages = doc.numPages;
+    t.fileName = file.name;
+    // extract all text (with page markers) for grounding
+    await extractAllText(t);
+    renderActiveTab();
+    startIndexing(t);
+  }catch(err){
+    alert('Could not open PDF: ' + err.message);
+  }
+}
+
+async function loadImage(file){
+  const t = activeTab();
+  try{
+    resetDocState(t);
+    t.kind = 'image';
+    t.numPages = 1;
+    t.fileName = file.name;
+    t.imageURL = URL.createObjectURL(file);
+    // natural pixel dimensions (the coordinate space OCR boxes live in)
+    const dim = await new Promise((res,rej)=>{
+      const im = new Image();
+      im.onload = ()=> res({ w: im.naturalWidth, h: im.naturalHeight });
+      im.onerror = ()=> rej(new Error('Could not decode image'));
+      im.src = t.imageURL;
+    });
+    t.pageDims[1] = dim;
+    renderActiveTab();                       // show the image right away
+
+    if(t.id===activeId) setRagStatus('Reading image (OCR)…', {spin:true});
+    const { text, words } = await runOCR(t.imageURL, (m)=>{
+      if(t.id!==activeId) return;
+      if(m.status==='recognizing text') setRagStatus('OCR '+Math.round((m.progress||0)*100)+'%', {spin:true});
+      else setRagStatus('OCR · '+m.status, {spin:true});
+    });
+    t.pagesItems[1] = words;                 // {str, bbox:{x0,y0,x1,y1}} per word
+    t.docText = text ? ('[[PAGE 1]]\n' + text) : '';
+
+    if(!t.docText){
+      if(t.id===activeId) setRagStatus('No text found in image', {ready:true});
+      return;
+    }
+    startIndexing(t);
+  }catch(err){
+    alert('Could not open image: ' + err.message);
+  }
+}
+
+/* lazily load Tesseract.js only when an image is first uploaded.
+   resolves whether the build exposes createWorker as a default or named export. */
+let _tesseractMod = null;
+async function getTesseract(){
+  if(_tesseractMod) return _tesseractMod;
+  const mod = await import("https://cdn.jsdelivr.net/npm/tesseract.js@6/dist/tesseract.esm.min.js");
+  const T = (mod && mod.createWorker) ? mod : (mod.default || mod);
+  if(!T || typeof T.createWorker !== 'function') throw new Error('Tesseract OCR failed to load');
+  _tesseractMod = T;
+  return T;
+}
+
+/* label shown above assistant messages */
+function providerLabel(){
+  return CONFIG.GITHUB.MODEL || 'GitHub Models';
+}
+
+/* run Tesseract OCR, returning full text + word-level bounding boxes */
+async function runOCR(image, onProgress){
+  const Tesseract = await getTesseract();
+  const worker = await Tesseract.createWorker(CONFIG.OCR_LANG, 1, {
+    logger: m => { if(onProgress) onProgress(m); }
+  });
+  try{
+    const { data } = await worker.recognize(image, {}, { blocks: true });
+    const words = [];
+    const pushWords = (arr)=> (arr||[]).forEach(w=>{
+      if(w && w.text && w.text.trim() && w.bbox) words.push({ str:w.text, bbox:w.bbox });
+    });
+    if(data.words && data.words.length) pushWords(data.words);
+    else (data.blocks||[]).forEach(b => (b.paragraphs||[]).forEach(p => (p.lines||[]).forEach(l => pushWords(l.words))));
+    return { text: (data.text||'').trim(), words };
+  } finally {
+    await worker.terminate();
+  }
+}
+
+async function extractAllText(t){
+  let out = [];
+  for(let p=1; p<=t.numPages; p++){
+    const page = await t.pdfDoc.getPage(p);
+    const vp1 = page.getViewport({scale:1});
+    t.pageDims[p] = { w: vp1.width, h: vp1.height };
+    const tc = await page.getTextContent();
+    t.pagesItems[p] = tc.items.map(it=>({ str:it.str, transform:it.transform, width:it.width, height:it.height }));
+    const pageText = tc.items.map(i=>i.str).join(' ').replace(/\s+/g,' ').trim();
+    out.push('[[PAGE '+p+']]\n'+pageText);
+  }
+  t.docText = out.join('\n\n');
+}
+
+function pushSystemNote(t, text){
+  t.messages.push({ id:++msgSeq, role:'assistant', text:text, citations:[], starred:false, errored:true });
+  if(t.id===activeId) renderMessages();
+}
+
+/* =========================================================================
+   CONTINUOUS PDF VIEWER  (all pages stacked; lazy render + scroll tracking)
+   ========================================================================= */
+function currentScale(t, p){
+  const avail = pdfScroll.clientWidth - 36;
+  const dims = t.pageDims[p] || {w:612,h:792};
+  let scale = avail / dims.w;
+  return Math.max(0.4, Math.min(scale, 3));
+}
+
+function buildPdfView(t){
+  // tear down any previous view/observer
+  if(t.io){ try{ t.io.disconnect(); }catch(e){} t.io = null; }
+  pdfPages.innerHTML = '';
+  t.rendered = new Set();
+  t.viewports = {};
+
+  for(let p=1; p<=t.numPages; p++){
+    const scale = currentScale(t, p);
+    const dims = t.pageDims[p] || {w:612,h:792};
+    const box = document.createElement('div');
+    box.className = 'pagebox placeholder';
+    box.dataset.page = p;
+    box.style.width  = Math.round(dims.w*scale) + 'px';
+    box.style.height = Math.round(dims.h*scale) + 'px';
+    const ovl = document.createElement('div');
+    ovl.className = 'ovl';
+    box.appendChild(ovl);
+    pdfPages.appendChild(box);
+  }
+
+  // lazy render: render pages as they approach the viewport, evict far ones
+  t.io = new IntersectionObserver((entries)=>{
+    entries.forEach(en=>{
+      const p = parseInt(en.target.dataset.page,10);
+      if(en.isIntersecting) renderPageBox(t, p);
+      else evictPageBox(t, p);
+    });
+  }, { root: pdfScroll, rootMargin: '700px 0px' });
+  pdfPages.querySelectorAll('.pagebox').forEach(b=> t.io.observe(b));
+
+  pageCount.textContent = t.numPages;
+  updatePageIndicator(t);
+}
+
+function boxFor(p){ return pdfPages.querySelector('.pagebox[data-page="'+p+'"]'); }
+
+async function renderPageBox(t, p){
+  if(t.rendered && t.rendered.has(p)) return;
+  const box = boxFor(p); if(!box) return;
+
+  // ---- image document ----
+  if(t.kind === 'image'){
+    t.rendered.add(p);
+    const scale = currentScale(t, p);
+    const dims = t.pageDims[p] || {w:1,h:1};
+    const w = Math.round(dims.w*scale), h = Math.round(dims.h*scale);
+    t.viewports[p] = { scale };           // image highlight uses scale * pixel bbox
+    box.style.width = w+'px'; box.style.height = h+'px';
+    box.classList.remove('placeholder');
+    let img = box.querySelector('img.pageimg');
+    if(!img){ img = document.createElement('img'); img.className='pageimg'; img.src = t.imageURL; box.insertBefore(img, box.firstChild); }
+    img.style.width = w+'px'; img.style.height = h+'px';
+    const ovl = box.querySelector('.ovl');
+    ovl.style.width = w+'px'; ovl.style.height = h+'px';
+    return;
+  }
+
+  // ---- pdf document ----
+  if(!t.pdfDoc) return;
+  t.rendered.add(p);   // claim early to avoid double-render races
+  try{
+    const page = await t.pdfDoc.getPage(p);
+    const scale = currentScale(t, p);
+    const dpr = Math.min(window.devicePixelRatio||1, 2);
+    const viewport = page.getViewport({scale});
+    t.viewports[p] = viewport;
+
+    box.style.width  = viewport.width + 'px';
+    box.style.height = viewport.height + 'px';
+    box.classList.remove('placeholder');
+
+    let canvas = box.querySelector('canvas');
+    if(!canvas){ canvas = document.createElement('canvas'); box.insertBefore(canvas, box.firstChild); }
+    canvas.width  = Math.floor(viewport.width*dpr);
+    canvas.height = Math.floor(viewport.height*dpr);
+    canvas.style.width  = viewport.width + 'px';
+    canvas.style.height = viewport.height + 'px';
+    const cx = canvas.getContext('2d');
+    cx.setTransform(dpr,0,0,dpr,0,0);
+    const ovl = box.querySelector('.ovl');
+    ovl.style.width = viewport.width + 'px';
+    ovl.style.height = viewport.height + 'px';
+    await page.render({canvasContext:cx, viewport}).promise;
+  }catch(err){
+    t.rendered.delete(p);   // allow retry on failure
+  }
+}
+
+function evictPageBox(t, p){
+  if(!t.rendered || !t.rendered.has(p)) return;
+  if(t.kind === 'image') return;          // single image stays rendered
+  const box = boxFor(p); if(!box) return;
+  // don't evict a page that currently shows a highlight
+  if(box.querySelector('.hl')) return;
+  const canvas = box.querySelector('canvas');
+  if(canvas) canvas.remove();
+  const ovl = box.querySelector('.ovl'); if(ovl) ovl.innerHTML='';
+  box.classList.add('placeholder');
+  t.rendered.delete(p);
+  delete t.viewports[p];
+}
+
+function clearAllOverlays(t){
+  pdfPages.querySelectorAll('.ovl').forEach(o=> o.innerHTML='');
+}
+
+/* which page is currently at the top of the viewport */
+function computeCurrentPage(t){
+  const scTop = pdfScroll.getBoundingClientRect().top;
+  let best = t.currentPage, bestVis = -1;
+  pdfPages.querySelectorAll('.pagebox').forEach(box=>{
+    const r = box.getBoundingClientRect();
+    const top = Math.max(r.top, scTop);
+    const bot = Math.min(r.bottom, scTop + pdfScroll.clientHeight);
+    const vis = bot - top;
+    if(vis > bestVis){ bestVis = vis; best = parseInt(box.dataset.page,10); }
+  });
+  return best;
+}
+
+function updatePageIndicator(t){
+  pageInput.value = t.currentPage;
+  prevBtn.disabled = t.currentPage<=1;
+  nextBtn.disabled = t.currentPage>=t.numPages;
+}
+
+let scrollRaf = 0;
+pdfScroll.addEventListener('scroll', ()=>{
+  if(scrollRaf) return;
+  scrollRaf = requestAnimationFrame(()=>{
+    scrollRaf = 0;
+    const t = activeTab();
+    if(!t || !docLoaded(t)) return;
+    const p = computeCurrentPage(t);
+    if(p !== t.currentPage){ t.currentPage = p; updatePageIndicator(t); }
+  });
+});
+
+/* scroll a given page to the top of the viewer */
+function goToPage(p){
+  const t = activeTab();
+  if(!docLoaded(t)) return;
+  p = Math.max(1, Math.min(t.numPages, p|0));
+  const box = boxFor(p);
+  if(box){
+    const top = box.offsetTop - 12;
+    pdfScroll.scrollTo({ top, behavior:'smooth' });
+    t.currentPage = p; updatePageIndicator(t);
+  }
+}
+prevBtn.onclick = ()=> goToPage(activeTab().currentPage-1);
+nextBtn.onclick = ()=> goToPage(activeTab().currentPage+1);
+pageInput.onchange = ()=>{ const v=parseInt(pageInput.value,10); if(!isNaN(v)) goToPage(v); };
+
+let resizeTimer;
+function relayout(){
+  const t = activeTab();
+  if(t && docLoaded(t)){
+    const keep = t.currentPage;
+    buildPdfView(t);
+    requestAnimationFrame(()=> goToPage(keep));
+  }
+}
+window.addEventListener('resize', ()=>{
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(relayout, 150);
+});
+
+/* ---- draggable divider (PDF panel can't go below 1/3 of the screen) ---- */
+const divider = document.getElementById('divider');
+const leftEl  = document.getElementById('left');
+const workspace = document.getElementById('workspace');
+let dragging = false;
+
+function onDragMove(e){
+  if(!dragging) return;
+  const rect = workspace.getBoundingClientRect();
+  const total = rect.width;
+  const dividerW = divider.offsetWidth;
+  const minLeft = 300;                                   // keep the chat usable
+  const maxLeft = total - dividerW - (window.innerWidth / 3); // PDF stays >= 1/3 screen
+  let leftW = e.clientX - rect.left;
+  leftW = Math.max(minLeft, Math.min(maxLeft, leftW));
+  leftEl.style.width = leftW + 'px';
+}
+function endDrag(){
+  if(!dragging) return;
+  dragging = false;
+  divider.classList.remove('dragging');
+  document.body.style.userSelect = '';
+  if(activeTab() && docLoaded(activeTab())) relayout();   // refresh PDF scale for new width
+}
+divider.addEventListener('pointerdown', (e)=>{
+  if(window.matchMedia('(max-width:780px)').matches) return; // stacked layout: no drag
+  dragging = true;
+  divider.classList.add('dragging');
+  document.body.style.userSelect = 'none';
+  divider.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+divider.addEventListener('pointermove', onDragMove);
+divider.addEventListener('pointerup', endDrag);
+divider.addEventListener('pointercancel', endDrag);
+
+/* =========================================================================
+   CITATION JUMP + TEMPORARY HIGHLIGHT
+   ========================================================================= */
+async function jumpToCitation(t, cite){
+  if(!docLoaded(t)) return;
+  const box = boxFor(cite.page);
+  if(!box) return;
+  clearAllOverlays(t);
+  // bring the page into view and make sure it's rendered
+  pdfScroll.scrollTo({ top: box.offsetTop - 12, behavior:'smooth' });
+  t.currentPage = cite.page; updatePageIndicator(t);
+  await renderPageBox(t, cite.page);
+  setTimeout(()=> highlightQuote(t, cite.page, cite.quote), 80);
+}
+
+function findItemRange(items, quote){
+  if(!quote) return null;
+  let concat = '';
+  const map = [];
+  items.forEach((it, idx)=>{
+    const txt = (it.str||'').replace(/\s+/g,' ').trim();
+    if(!txt) return;
+    if(concat){ concat += ' '; map.push(-1); }
+    for(const ch of txt){ concat += ch.toLowerCase(); map.push(idx); }
+  });
+  const norm = quote.replace(/\s+/g,' ').trim().toLowerCase();
+  let target = norm, pos = concat.indexOf(norm);
+  if(pos < 0){
+    const words = norm.split(' ').filter(Boolean).slice(0,8).join(' ');
+    pos = concat.indexOf(words);
+    if(pos >= 0) target = words;
+  }
+  if(pos < 0) return null;
+  const start = pos, end = pos + target.length - 1;
+  const idxs = new Set();
+  for(let i=start;i<=end;i++){ if(map[i] != null && map[i]>=0) idxs.add(map[i]); }
+  return [...idxs];
+}
+
+function highlightQuote(t, page, quote){
+  const items = t.pagesItems[page];
+  const vp = t.viewports[page];
+  const box = boxFor(page);
+  const ovl = box && box.querySelector('.ovl');
+  if(!items || !vp || !ovl) return;
+  const idxs = findItemRange(items, quote);
+  ovl.innerHTML = '';
+  if(!idxs || !idxs.length){
+    flashPageEdge(page);   // couldn't locate exact text — at least we're on the right page
+    return;
+  }
+  let firstTop = null;
+  idxs.forEach(i=>{
+    const it = items[i];
+    let left, top, w, h;
+    if(it.bbox){
+      // image word: bbox is in natural pixels → scale to displayed size
+      const s = vp.scale;
+      left = it.bbox.x0 * s;
+      top  = it.bbox.y0 * s;
+      w    = (it.bbox.x1 - it.bbox.x0) * s;
+      h    = (it.bbox.y1 - it.bbox.y0) * s;
+    } else {
+      // pdf text item: map through the page viewport transform
+      const tx = pdfjsLib.Util.transform(vp.transform, it.transform);
+      const fontH = Math.hypot(tx[2], tx[3]) || (it.height*vp.scale);
+      w    = (it.width||0) * vp.scale;
+      left = tx[4];
+      top  = tx[5] - fontH;
+      h    = fontH * 1.15;
+    }
+    const div = document.createElement('div');
+    div.className = 'hl';
+    div.style.left = left + 'px';
+    div.style.top  = top + 'px';
+    div.style.width  = Math.max(w,4) + 'px';
+    div.style.height = Math.max(h,4) + 'px';
+    ovl.appendChild(div);
+    if(firstTop===null || top<firstTop) firstTop = top;
+  });
+  if(firstTop !== null){
+    // scroll so the highlight (page offset + position within page) is comfortably in view
+    const target = box.offsetTop + firstTop - 90;
+    pdfScroll.scrollTo({ top: Math.max(0, target), behavior:'smooth' });
+  }
+  setTimeout(()=>{ ovl.querySelectorAll('.hl').forEach(h=>h.classList.add('fade')); }, CONFIG.HIGHLIGHT_MS - 1000);
+  setTimeout(()=>{ ovl.innerHTML=''; }, CONFIG.HIGHLIGHT_MS);
+}
+
+function flashPageEdge(page){
+  const box = boxFor(page); if(!box) return;
+  box.style.transition='box-shadow .2s';
+  box.style.boxShadow='0 0 0 3px var(--blue)';
+  setTimeout(()=>{ box.style.boxShadow=''; }, 1200);
+}
+
+/* =========================================================================
+   TEXT-TO-SPEECH  (Microsoft Sonia, female)
+   ========================================================================= */
+let voices = [];
+function loadVoices(){ voices = window.speechSynthesis ? speechSynthesis.getVoices() : []; }
+if(window.speechSynthesis){
+  loadVoices();
+  speechSynthesis.onvoiceschanged = loadVoices;
+}
+function pickVoice(){
+  if(!voices.length) loadVoices();
+  return voices.find(v=> new RegExp(CONFIG.TTS_VOICE_HINT,'i').test(v.name))
+      || voices.find(v=> /en-GB/i.test(v.lang) && /female|sonia|libby|hazel/i.test(v.name))
+      || voices.find(v=> /female/i.test(v.name))
+      || voices.find(v=> /en/i.test(v.lang))
+      || null;
+}
+let speakingBtn = null;
+function stopTTS(){
+  if(window.speechSynthesis) speechSynthesis.cancel();
+  if(speakingBtn){ speakingBtn.classList.remove('on'); speakingBtn=null; }
+}
+function toggleSpeak(m, btn){
+  if(!window.speechSynthesis){ alert('Speech synthesis is not supported in this browser.'); return; }
+  if(speakingBtn === btn){ stopTTS(); return; }
+  stopTTS();
+  const clean = (m.text||'').replace(/\[\d+\]/g,'').replace(/[*`_#>]/g,'');
+  const u = new SpeechSynthesisUtterance(clean);
+  const v = pickVoice();
+  if(v){ u.voice = v; u.lang = v.lang; }
+  u.rate = 1; u.pitch = 1;
+  u.onend = ()=>{ btn.classList.remove('on'); if(speakingBtn===btn) speakingBtn=null; };
+  u.onerror = u.onend;
+  speakingBtn = btn; btn.classList.add('on');
+  speechSynthesis.speak(u);
+}
+
+/* =========================================================================
+   SENDING MESSAGES  /  GitHub Models (via proxy)
+   ========================================================================= */
+promptEl.addEventListener('input', ()=>{
+  promptEl.style.height='auto';
+  promptEl.style.height=Math.min(140, promptEl.scrollHeight)+'px';
+  updateSendState();
+});
+promptEl.addEventListener('keydown', (e)=>{
+  if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); send(); }
+});
+sendBtn.onclick = send;
+function updateSendState(){
+  const t = activeTab();
+  sendBtn.disabled = t.busy || !promptEl.value.trim();
+}
+
+async function send(){
+  const t = activeTab();
+  const q = promptEl.value.trim();
+  if(!q || t.busy) return;
+  if(!docLoaded(t)){ alert('Add a PDF or image to this tab first.'); return; }
+  promptEl.value=''; promptEl.style.height='auto';
+  const userMsg = { id:++msgSeq, role:'user', text:q };
+  t.messages.push(userMsg);
+  const pending = { id:++msgSeq, role:'assistant', text:'', citations:[], pending:true, starred:false };
+  t.messages.push(pending);
+  t.busy = true; updateSendState();
+  renderMessages();
+
+  try{
+    const result = await callLLM(t);
+    pending.pending = false;
+    pending.text = result.answer || '(no answer)';
+    pending.citations = (result.citations||[]).filter(c=>c && c.n!=null);
+  }catch(err){
+    pending.pending = false;
+    pending.errored = true;
+    pending.text = errorMessage(err);
+  }
+  t.busy = false; updateSendState();
+  renderMessages();
+}
+
+async function retryMessage(t, m){
+  const idx = t.messages.findIndex(x=>x.id===m.id);
+  if(idx<1) return;
+  // find the user question that prompted this answer
+  let qIdx = idx-1;
+  while(qIdx>=0 && t.messages[qIdx].role!=='user') qIdx--;
+  if(qIdx<0) return;
+  // remove this assistant message and anything after it
+  t.messages = t.messages.slice(0, idx);
+  const pending = { id:++msgSeq, role:'assistant', text:'', citations:[], pending:true, starred:false };
+  t.messages.push(pending);
+  t.busy=true; updateSendState(); renderMessages();
+  try{
+    const result = await callLLM(t);
+    pending.pending=false;
+    pending.text = result.answer || '(no answer)';
+    pending.citations = (result.citations||[]).filter(c=>c && c.n!=null);
+  }catch(err){
+    pending.pending=false; pending.errored=true; pending.text = errorMessage(err);
+  }
+  t.busy=false; updateSendState(); renderMessages();
+}
+
+async function buildContext(t, question){
+  const useRAG = CONFIG.RAG.ENABLED
+    && (t.docText||'').length > CONFIG.RAG.BYPASS_CHARS;
+
+  if(!useRAG){
+    // small PDF (or RAG disabled): send the whole document
+    let doc = t.docText || '';
+    if(doc.length > CONFIG.MAX_DOC_CHARS) doc = doc.slice(0, CONFIG.MAX_DOC_CHARS) + '\n[...truncated...]';
+    return { text: doc, mode:'full' };
+  }
+
+  // make sure indexing has finished before retrieving
+  if(t.indexPromise) { try{ await t.indexPromise; }catch(e){} }
+  if(!t.indexed){
+    let doc = t.docText || '';
+    if(doc.length > CONFIG.MAX_DOC_CHARS) doc = doc.slice(0, CONFIG.MAX_DOC_CHARS) + '\n[...truncated...]';
+    return { text: doc, mode:'full-fallback' };
+  }
+
+  const hits = await retrieveChunks(t, question, CONFIG.RAG.TOP_K);
+  const text = hits.map(h => '[[PAGE ' + h.page + ']]\n' + h.text).join('\n\n');
+  return { text, mode:'rag' };
+}
+
+async function callLLM(t){
+  const lastUser = [...t.messages].reverse().find(m => m.role === 'user');
+  const question = lastUser ? lastUser.text : '';
+  const ctx = await buildContext(t, question);
+
+  const wantSchema = CONFIG.GITHUB.JSON_SCHEMA;
+
+  let system =
+`You are a careful assistant that answers questions strictly using the document excerpts below.
+The excerpts are split into pages marked like [[PAGE n]]. They are the most relevant parts of a larger document (a PDF or a scanned/OCR'd image) retrieved for this question.
+
+Rules:
+- Answer ONLY from the excerpts. If the answer is not present, say so plainly (the relevant section may not have been retrieved).
+- Support every factual claim with citation markers like [1], [2] placed inline in your answer.
+- Each marker MUST correspond to an entry in the "citations" array.
+- For each citation, give the page number (from the [[PAGE n]] marker) and an EXACT short quote (5-15 words) copied verbatim from that excerpt so it can be located and highlighted.
+- Keep quotes verbatim (same wording/spelling) — do not paraphrase the quote field.
+- Be concise and clear.
+
+EXCERPTS:
+${ctx.text}`;
+
+  // if schema is off (some models reject it), spell out the JSON shape in the prompt
+  if(!wantSchema){
+    system += `
+
+Respond with ONLY a JSON object (no prose, no markdown) of exactly this shape:
+{"answer":"<text with [1] [2] markers>","citations":[{"n":1,"page":3,"quote":"verbatim snippet"}]}`;
+  }
+
+  // running conversation (exclude system notes / errors), capped
+  const history = t.messages
+    .filter(m => !m.pending && !m.errored)
+    .slice(-(CONFIG.HISTORY_TURNS))
+    .map(m => ({ role: m.role, content: m.text }));
+
+  const body = {
+    model: CONFIG.GITHUB.MODEL,
+    messages: [{ role:'system', content: system }, ...history],
+    temperature: 0.2,
+    max_tokens: 4096,
+    stream: false
+  };
+
+  if(wantSchema){
+    body.response_format = {
+      type: "json_schema",
+      json_schema: {
+        name: "pdf_answer",
+        strict: true,
+        schema: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            answer: { type: "string" },
+            citations: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                properties: {
+                  n: { type: "integer" },
+                  page: { type: "integer" },
+                  quote: { type: "string" }
+                },
+                required: ["n","page","quote"]
+              }
+            }
+          },
+          required: ["answer","citations"]
+        }
+      }
+    };
+  }
+
+  // POST to your Cloudflare Worker, which injects the GitHub token server-side
+  const res = await fetch(CONFIG.GITHUB.PROXY_URL, {
+    method:'POST',
+    headers:{ 'Content-Type':'application/json' },
+    body: JSON.stringify(body)
+  });
+
+  if(!res.ok){
+    let detail=''; try{ detail = (await res.text()).slice(0,300); }catch(e){}
+    throw new Error('HTTP '+res.status+(detail?(' — '+detail):''));
+  }
+  const data = await res.json();
+  const content = data.choices?.[0]?.message?.content ?? '';
+  return parseJSONLoose(content);
+}
+
+function parseJSONLoose(s){
+  if(typeof s !== 'string') return { answer:String(s), citations:[] };
+  // strip reasoning tags some models emit before the JSON
+  s = s.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  // strip code fences if present
+  s = s.replace(/\x60\x60\x60json\s*|\s*\x60\x60\x60/gi, '').trim();
+  try{ return JSON.parse(s); }catch(e){}
+  const a = s.indexOf('{'), b = s.lastIndexOf('}');
+  if(a>=0 && b>a){ try{ return JSON.parse(s.slice(a,b+1)); }catch(e){} }
+  return { answer: s, citations: [] };
+}
+
+function errorMessage(err){
+  const m = (err && err.message) || String(err);
+  if(/Failed to fetch|NetworkError|CORS/i.test(m)){
+    return 'Could not reach the model service. Check CONFIG.GITHUB.PROXY_URL points at your Worker, '
+      + 'the Worker is deployed, and its CORS allows this site. ('+m+')';
+  }
+  if(/429/.test(m)) return 'Rate limit hit — wait a moment and retry, or pick a smaller/different model. ('+m+')';
+  if(/401|403/.test(m)) return 'Auth failed — check the GITHUB_TOKEN secret in your Worker (needs models:read). ('+m+')';
+  return 'Error contacting the model: ' + m;
+}
+
+/* =========================================================================
+   CLEAR / RESET
+   ========================================================================= */
+clearBtn.onclick = ()=>{
+  const t = activeTab();
+  if(!t.messages.length) return;
+  if(confirm('Clear the chat log for this tab?')){
+    stopTTS();
+    t.messages = [];
+    t.starredOpen = false; starredEl.classList.remove('open');
+    renderMessages();
+  }
+};
+resetBtn.onclick = ()=>{
+  const t = activeTab();
+  if(confirm('Reset this tab? This clears the chat AND removes the PDF.')){
+    stopTTS();
+    resetDocState(t);
+    t.kind = null; t.numPages = 0; t.fileName = null; t.docText = '';
+    t.messages = [];
+    t.starredOpen = false; starredEl.classList.remove('open');
+    setRagStatus('');
+    renderActiveTab();
+  }
+};
+
+/* =========================================================================
+   INIT
+   ========================================================================= */
+(function init(){
+  const first = makeTab('Tab 1');
+  tabs.push(first);
+  activeId = first.id;
+  renderTabs();
+  renderActiveTab();
+})();
+</script>
+</body>
+</html>
